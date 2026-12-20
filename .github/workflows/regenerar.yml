@@ -1,0 +1,69 @@
+name: Regenerar horarios
+
+# Regeneración diaria de tren.json.gz (trenes de España + Transport for Ireland).
+# Publica el archivo en la rama «feed», que se sirve en
+#   https://raw.githubusercontent.com/<propietario>/<repo>/feed/tren.json.gz
+# Puerta a puerta lo comprueba como mucho una vez cada 2 días por navegador.
+
+on:
+  schedule:
+    - cron: '0 5 * * *'   # 05:00 UTC = 06:00 en Madrid (07:00 en verano)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: regenerar-horarios
+  cancel-in-progress: false
+
+jobs:
+  regenerar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Código del robot
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Última versión publicada (para conservar OUIGO si su feed llega vacío)
+        run: |
+          mkdir -p anterior
+          if curl -fsSL --retry 3 --retry-delay 5 --max-time 180 \
+              -o anterior/tren.json.gz \
+              "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/feed/tren.json.gz"; then
+            echo "Anterior: $(stat -c%s anterior/tren.json.gz) bytes"
+          else
+            echo "No hay versión previa publicada; se usa la semilla"
+            cp semilla/tren.json.gz anterior/tren.json.gz
+          fi
+
+      - name: Regenerar
+        run: |
+          mkdir -p datos
+          python3 build/regenerar.py --anterior anterior/tren.json.gz --salida datos/tren.json.gz
+
+      - name: Publicar en la rama feed
+        run: |
+          set -euo pipefail
+          if cmp -s anterior/tren.json.gz datos/tren.json.gz; then
+            echo "Sin cambios en los horarios: no se publica"
+            exit 0
+          fi
+          rm -rf publicar && mkdir publicar
+          cp datos/tren.json.gz publicar/tren.json.gz
+          cd publicar
+          git init -q -b feed
+          git add tren.json.gz
+          git -c user.name="robot Puerta a puerta" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Horarios $(date -u +%Y-%m-%d)"
+          git push -q --force \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" feed:feed
+          echo "Publicado $(stat -c%s tren.json.gz) bytes en la rama feed"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
