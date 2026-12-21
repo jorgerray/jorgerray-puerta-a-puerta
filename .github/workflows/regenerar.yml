@@ -7,7 +7,10 @@ name: Regenerar horarios
 
 on:
   schedule:
-    - cron: '0 5 * * *'   # 05:00 UTC = 06:00 en Madrid (07:00 en verano)
+    # Minutos que no son en punto: GitHub avisa de que en el minuto 0 de cada
+    # hora hay tanta carga que los disparos se retrasan o incluso se descartan.
+    - cron: '17 5 * * *'   # 05:17 UTC = 06:17 en Madrid (07:17 en verano)
+    - cron: '43 6 * * *'   # segundo intento, por si el primero se pierde
   workflow_dispatch:
 
 permissions:
